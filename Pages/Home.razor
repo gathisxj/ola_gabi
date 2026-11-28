@@ -1,0 +1,179 @@
+@page "/"
+@using ola_gabi.Support
+@inject IJSRuntime JS
+@inject HttpClient Http
+@inject Microsoft.Extensions.Configuration.IConfiguration Configuration
+
+<PageTitle>Olá, Gabi | Apoio emocional</PageTitle>
+
+<header class="site-header">
+    <div class="brand"><span class="mark" aria-hidden="true">✿</span> Olá, Gabi</div>
+    <div class="site-actions">
+        <button type="button" class="theme-toggle" @ref="themeButton" @onclick="ToggleTheme" aria-pressed="false">
+            <span aria-hidden="true">☾</span> Modo escuro
+        </button>
+        <a href="#ajuda">Ajuda imediata ↗</a>
+    </div>
+</header>
+
+<main class="workspace">
+    <aside class="intro">
+        <div class="petal" aria-hidden="true">✿</div>
+        <p class="eyebrow">APOIO EMOCIONAL</p>
+        <h1>Como você está se sentindo hoje?</h1>
+        <p>Use a conversa para colocar em palavras o que sente e pensar em um próximo passo.</p>
+        <section id="ajuda" class="help" aria-labelledby="help-title">
+            <h2 id="help-title">Precisa de ajuda agora?</h2>
+            <p>Se houver risco imediato ou se você já se machucou, chame o SAMU.</p>
+            <a href="tel:192">SAMU · 192 ↗</a>
+            <a href="tel:+55188?oai_link_source=model_response_hotline">CVV · 188 ↗</a>
+            <p>O CVV oferece apoio emocional gratuito, 24 horas por dia.</p>
+        </section>
+    </aside>
+
+    <section class="chat" aria-labelledby="chat-title">
+        <div class="chat-header">
+            <span class="mark" aria-hidden="true">✿</span>
+            <div><h2 id="chat-title">Conversa com Gabi</h2><p>@(aiReady ? "Gemini ativado" : "Respostas guiadas")</p></div>
+            <button type="button" class="reset" @onclick="Reset" disabled="@(messages.Count == 0 || replying)">Limpar</button>
+        </div>
+
+        <div class="messages" role="log" aria-label="Mensagens" aria-live="polite" @ref="messageLog">
+            <div class="bubble"><span>Gabi</span>Oi, eu sou a Gabi. Podemos ir no seu ritmo. O que está pesando para você hoje?</div>
+            @foreach (var message in messages)
+            {
+                <div class="bubble @(message.FromUser ? "user" : "")">
+                    <span>@(message.FromUser ? "Você" : message.Generated ? "Gabi · Gemini" : "Gabi")</span>@message.Text
+                </div>
+            }
+        </div>
+
+        <div class="composer">
+            @if (aiReady)
+            {
+                <p class="ai-status">O texto original fica nesta aba. O Gemini responde com base no tema da conversa.</p>
+            }
+            @if (!string.IsNullOrEmpty(aiStatus))
+            {
+                <p class="ai-status" role="status">@aiStatus</p>
+            }
+            @if (replying)
+            {
+                <p class="ai-status" role="status">Gabi está preparando uma resposta…</p>
+            }
+            @if (messages.Count == 0)
+            {
+                <div class="topics" aria-label="Sugestões de assunto">
+                    @foreach (var topic in SupportReply.Examples)
+                    {
+                        <button type="button" @onclick="() => Send(topic)">@topic</button>
+                    }
+                </div>
+            }
+            <form @onsubmit="SendDraft" @onsubmit:preventDefault>
+                <label class="sr-only" for="message">Sua mensagem</label>
+                <input id="message" placeholder="Escreva como se sente…" maxlength="600" autocomplete="off"
+                       @bind="draft" @bind:event="oninput" />
+                <button type="submit" disabled="@(replying || string.IsNullOrWhiteSpace(draft))">Enviar <span aria-hidden="true">↑</span></button>
+            </form>
+            <p>O histórico fica nesta aba. Para acompanhamento psicológico, procure um profissional.</p>
+        </div>
+    </section>
+</main>
+
+@code {
+    private readonly List<ChatMessage> messages = [];
+    private string draft = "";
+    private ElementReference messageLog;
+    private ElementReference themeButton;
+    private bool scrollPending;
+
+    private bool aiReady => !string.IsNullOrWhiteSpace(Configuration["ChatApiUrl"]);
+    private bool replying;
+    private bool crisisInConversation;
+    private string? previousTopic;
+    private string aiStatus = "";
+
+    private Task SendDraft() => Send(draft);
+
+    private async Task Send(string text)
+    {
+        text = text.Trim();
+        if (replying || string.IsNullOrEmpty(text))
+            return;
+
+        var lastReply = messages.LastOrDefault();
+        messages.Add(new(text, true));
+        draft = "";
+        scrollPending = true;
+        crisisInConversation |= SupportReply.MentionsCrisis(text);
+        var reply = crisisInConversation ? SupportReply.Crisis : SupportReply.For(text);
+
+        if (!crisisInConversation && reply == lastReply?.Text)
+            reply = "Podemos ir devagar. Conte só o que se sentir à vontade para dividir.";
+
+        var generatedByGemini = false;
+        if (aiReady && !crisisInConversation)
+        {
+            replying = true;
+            aiStatus = "";
+            try
+            {
+                previousTopic = SupportReply.GeminiPromptFor(text, previousTopic);
+                using var response = await Http.PostAsJsonAsync(Configuration["ChatApiUrl"], new { message = previousTopic, followUp = lastReply?.Text.EndsWith('?') == true });
+                response.EnsureSuccessStatusCode();
+                var generated = await response.Content.ReadFromJsonAsync<ApiReply>();
+                if (!string.IsNullOrWhiteSpace(generated?.Reply) && generated.Reply != lastReply?.Text)
+                {
+                    reply = generated.Reply;
+                    generatedByGemini = true;
+                }
+            }
+            catch (Exception error) when (error is HttpRequestException or OperationCanceledException or System.Text.Json.JsonException)
+            {
+                aiStatus = error is OperationCanceledException
+                    || error is HttpRequestException { StatusCode: System.Net.HttpStatusCode.GatewayTimeout }
+                    ? "O Gemini demorou demais. Esta resposta foi guiada. O chat tentará novamente na próxima mensagem."
+                    : "O Gemini falhou nesta mensagem. Esta resposta foi guiada. O chat tentará novamente na próxima mensagem.";
+            }
+            finally
+            {
+                replying = false;
+            }
+        }
+
+        messages.Add(new(reply, false, generatedByGemini));
+        scrollPending = true;
+    }
+
+    private void Reset()
+    {
+        messages.Clear();
+        crisisInConversation = false;
+        previousTopic = null;
+        aiStatus = "";
+        draft = "";
+        scrollPending = true;
+    }
+
+    private async Task ToggleTheme() => await JS.InvokeVoidAsync("gabiTheme.toggle", themeButton);
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            await JS.InvokeVoidAsync("gabiTheme.sync", themeButton);
+            if (Uri.TryCreate(Configuration["ChatApiUrl"], UriKind.Absolute, out var apiUrl))
+                await JS.InvokeVoidAsync("warmUpChatApi", new Uri(apiUrl, "/health").AbsoluteUri);
+        }
+
+        if (scrollPending)
+        {
+            scrollPending = false;
+            await JS.InvokeVoidAsync("scrollChatToEnd", messageLog);
+        }
+    }
+
+    private sealed record ApiReply(string? Reply);
+    private sealed record ChatMessage(string Text, bool FromUser, bool Generated = false);
+}
