@@ -23,27 +23,27 @@ internal static class SupportReply
     {
         var text = Normalize(message);
 
-        if (Matches(text, "me trata mal", "me tratam mal", "me tratou mal", "humilhado", "humilhada", "bullying"))
+        if (Matches(text, "me trata mal", "me tratam mal", "me tratou mal", "humilhado", "humilhada", "bullying", "treat me badly", "mistreat", "me tratan mal", "me trata mal", "humillan"))
             return Mistreatment;
 
-        if (Matches(text, "lidar com o publico", "atender o publico", "atender clientes", "atendimento ao cliente", "atendimento ao publico", "clientes"))
-            return previousTopic is Work or PublicFacingWork || Matches(text, "trabalho", "emprego", "servico")
+        if (Matches(text, "lidar com o publico", "atender o publico", "atender clientes", "atendimento ao cliente", "atendimento ao publico", "clientes", "dealing with the public", "dealing with customers", "customers", "customer service", "tratar con el publico", "atender al publico"))
+            return previousTopic is Work or PublicFacingWork || Matches(text, "trabalho", "emprego", "servico", "work", "trabajo")
                 ? PublicFacingWork
                 : PublicInteraction;
 
-        if (Matches(text, "trabalho", "emprego", "chefe", "colegas de trabalho", "servico"))
+        if (Matches(text, "trabalho", "emprego", "chefe", "colegas de trabalho", "servico", "work", "job", "boss", "coworkers", "trabajo", "empleo", "jefe"))
             return Work;
 
-        if (Matches(text, "ansiedade", "ansioso", "ansiosa", "panico", "nervoso", "nervosa"))
+        if (Matches(text, "ansiedade", "ansioso", "ansiosa", "panico", "nervoso", "nervosa", "anxious", "anxiety", "panic", "nervous", "ansiedad", "ansioso", "ansiosa"))
             return Examples[0];
 
-        if (Matches(text, "triste", "tristeza", "desanimado", "desanimada", "choro", "chorar"))
+        if (Matches(text, "triste", "tristeza", "desanimado", "desanimada", "choro", "chorar", "sad", "sadness", "crying", "llorar", "llorando"))
             return Examples[1];
 
-        if (Matches(text, "solidao", "sozinho", "sozinha", "isolado", "isolada"))
+        if (Matches(text, "solidao", "sozinho", "sozinha", "isolado", "isolada", "lonely", "loneliness", "alone", "soledad", "solo", "sola"))
             return Examples[2];
 
-        if (Matches(text, "estresse", "estressado", "estressada", "sobrecarga", "sobrecarregado", "sobrecarregada", "cansado", "cansada"))
+        if (Matches(text, "estresse", "estressado", "estressada", "sobrecarga", "sobrecarregado", "sobrecarregada", "cansado", "cansada", "stress", "stressed", "overwhelmed", "tired", "estres", "estresado", "estresada", "agobiado", "agobiada"))
             return Stress;
 
         return previousTopic ?? General;
@@ -62,11 +62,31 @@ internal static class SupportReply
         Matches(Normalize(message), "suicidio", "suicidar", "me matar", "me mato", "tirar minha vida",
             "acabar com minha vida", "quero morrer", "vou morrer", "nao quero viver", "nao quero mais viver",
             "me machucar", "me machuquei", "automutilacao", "me cortar", "me cortei", "tomar todos os remedios",
-            "quero sumir", "morrer", "suicida", "acabar com tudo", "dar fim a minha vida");
+            "quero sumir", "morrer", "suicida", "acabar com tudo", "dar fim a minha vida",
+            "suicide", "suicidal", "self harm", "kill myself", "end my life", "take my life", "hurt myself",
+            "want to die", "don t want to live", "don t want to be alive", "cut myself",
+            "suicidarme", "matarme", "quitarme la vida", "acabar con mi vida", "quiero morir",
+            "no quiero vivir", "hacerme dano", "me hice dano", "autolesion", "cortarme");
 
-    public static string For(string message)
+    public static string For(string message, string language)
     {
         var text = Normalize(message);
+
+        if (language is "en" or "es")
+        {
+            var localizedTopic = GeminiPromptFor(message, null);
+            var key = localizedTopic switch
+            {
+                PublicFacingWork or PublicInteraction => "PublicReply",
+                Work => "WorkReply",
+                Stress => "StressReply",
+                _ when localizedTopic == Examples[0] => "AnxietyReply",
+                _ when localizedTopic == Examples[1] => "SadnessReply",
+                _ when localizedTopic == Examples[2] => "LonelinessReply",
+                _ => "GeneralReply"
+            };
+            return ChatStrings.Get(language, key);
+        }
 
         if (text is " oi " or " ola " or " bom dia " or " boa tarde " or " boa noite ")
             return "Oi! Como você está hoje?";
@@ -78,16 +98,16 @@ internal static class SupportReply
         if (topic == Work)
             return "Em que momento do trabalho você sente mais pressão?";
 
-        if (Matches(text, "ansiedade", "ansioso", "ansiosa", "panico", "nervoso", "nervosa"))
+        if (Matches(text, "ansiedade", "ansioso", "ansiosa", "panico", "nervoso", "nervosa", "anxious", "anxiety", "panic", "nervous", "ansiedad", "ansioso", "ansiosa"))
             return "Se for confortável, apoie os pés no chão. O que disparou a ansiedade?";
 
-        if (Matches(text, "triste", "tristeza", "desanimado", "desanimada", "choro", "chorar"))
+        if (Matches(text, "triste", "tristeza", "desanimado", "desanimada", "choro", "chorar", "sad", "sadness", "crying", "llorar", "llorando"))
             return "O que deixou seu dia mais pesado?";
 
-        if (Matches(text, "solidao", "sozinho", "sozinha", "isolado", "isolada"))
+        if (Matches(text, "solidao", "sozinho", "sozinha", "isolado", "isolada", "lonely", "loneliness", "alone", "soledad", "solo", "sola"))
             return "Tem alguém de confiança a quem você gostaria de escrever hoje?";
 
-        if (Matches(text, "estresse", "estressado", "estressada", "sobrecarga", "sobrecarregado", "sobrecarregada", "cansado", "cansada"))
+        if (Matches(text, "estresse", "estressado", "estressada", "sobrecarga", "sobrecarregado", "sobrecarregada", "cansado", "cansada", "stress", "stressed", "overwhelmed", "tired", "estres", "estresado", "estresada", "agobiado", "agobiada"))
             return "Entre as coisas que estão pesando, o que pode esperar?";
 
         return "O que mais pesou para você hoje?";
@@ -96,6 +116,3 @@ internal static class SupportReply
     private static bool Matches(string text, params string[] phrases) =>
         phrases.Any(phrase => text.Contains($" {phrase} ", StringComparison.Ordinal));
 }
-
-
-
